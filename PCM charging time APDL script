@@ -1,12 +1,3 @@
-frame=lines,
-framesep=1mm,
-baselinestretch=1.1,
-fontsize=\footnotesize,
-linenos,
-xleftmargin=2mm,
-numbersep=2mm,
-breaklines
-]{text}
 threshold = 28                 ! Temperature threshold to detect
 time_at_X = -1                 ! Default output if threshold not reached
 found = 0                      ! Flag to stop search once threshold is hit
