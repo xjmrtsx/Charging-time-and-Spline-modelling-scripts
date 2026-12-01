@@ -1,0 +1,166 @@
+frame=lines,
+	framesep=1mm,
+	baselinestretch=1.1,
+	fontsize=\footnotesize,
+	linenos,
+	xleftmargin=2mm,
+	numbersep=2mm,
+	breaklines
+	]{text}
+# Start from a clear geometry
+ClearAll()
+	
+# Create parameters
+Vx2 = Parameters.Vx2; Vx3 = Parameters.Vx3; Vx4 = Parameters.Vx4
+Vx5 = Parameters.Vx5; Hy1 = Parameters.Hy1; Hy2 = Parameters.Hy2
+Hy3 = Parameters.Hy3; Hy4 = Parameters.Hy4; Hy5 = Parameters.Hy5
+	
+# Set the sketch plane to XY
+sectionPlane = Plane.PlaneXY
+result = ViewHelper.SetSketchPlane(sectionPlane)
+	
+# Draw the left side spline
+points = List[Point2D]()
+points.Add(Point2D.Create(MM(0), MM(0))); points.Add(Point2D.Create(Vx2, MM(2.5)))
+points.Add(Point2D.Create(Vx3, MM(5))); points.Add(Point2D.Create(Vx4, MM(7.5)))
+points.Add(Point2D.Create(Vx5, Hy1))
+result = SketchNurbs.CreateFrom2DPoints(False, points)
+leftCurve = result.CreatedCurves[0]
+	
+# Draw the top spline
+points = List[Point2D]()
+points.Add(Point2D.Create(Vx5, Hy1));    points.Add(Point2D.Create(MM(2.5), Hy2))
+points.Add(Point2D.Create(MM(5), Hy3));  points.Add(Point2D.Create(MM(7.5), Hy4))
+points.Add(Point2D.Create(MM(10), Hy5)); points.Add(Point2D.Create(MM(12.5), Hy4))
+points.Add(Point2D.Create(MM(15), Hy3)); points.Add(Point2D.Create(MM(17.5), Hy2))
+points.Add(Point2D.Create(MM(20) - Vx5, Hy1))
+result = SketchNurbs.CreateFrom2DPoints(False, points)
+topCurve = result.CreatedCurves[0]
+	
+# Draw the right side spline
+points = List[Point2D]()
+points.Add(Point2D.Create(MM(20) - Vx5, Hy1)) 
+points.Add(Point2D.Create(MM(20) - Vx4, MM(7.5)))
+points.Add(Point2D.Create(MM(20) - Vx3, MM(5)))
+points.Add(Point2D.Create(MM(20) - Vx2, MM(2.5)))
+points.Add(Point2D.Create(MM(20), MM(0)))
+result = SketchNurbs.CreateFrom2DPoints(False, points)
+rightCurve = result.CreatedCurves[0]
+	
+# Draw the fixed bottom
+start = Point2D.Create(MM(20), MM(0)); end = Point2D.Create(MM(0), MM(0))
+result = SketchLine.Create(start, end)
+bottomCurve = result.CreatedCurves[0]
+	
+# Create the 0.8 mm inner offset
+curvesToOffset = Selection.Create(leftCurve, topCurve, rightCurve, bottomCurve)
+offsetDistance = MM(-0.8)
+result = SketchOffsetCurve.Create(curvesToOffset, offsetDistance)
+	
+# Create the wall surface
+mode = InteractionMode.Solid
+result = ViewHelper.SetViewMode(mode)
+	
+# Save the wall body
+wallBody = GetRootPart().Bodies[-1]
+	
+# Find closed edge loops
+tol = MM(0.001)
+	
+def samePoint(p1, p2):
+if abs(p1.X - p2.X) > tol:
+return False
+if abs(p1.Y - p2.Y) > tol:
+return False
+if abs(p1.Z - p2.Z) > tol:
+return False
+return True
+	
+def createLoop(firstEdge, remainingEdges):
+loopEdges = []; loopEdges.append(firstEdge)
+startPoint = firstEdge.Shape.StartPoint; currentPoint = firstEdge.Shape.EndPoint
+counter = 0
+while not samePoint(currentPoint, startPoint):
+foundEdge = None; nextPoint = None
+for edge in remainingEdges:
+p1 = edge.Shape.StartPoint; p2 = edge.Shape.EndPoint
+if samePoint(currentPoint, p1):
+foundEdge = edge; nextPoint = p2
+break
+if samePoint(currentPoint, p2):
+foundEdge = edge; nextPoint = p1
+break
+if foundEdge is None:
+raise Exception("Can't reconstruct closed wall loop.")
+loopEdges.append(foundEdge)
+remainingEdges.remove(foundEdge)
+currentPoint = nextPoint
+counter = counter + 1
+if counter > 50:
+raise Exception("Edge-loop reconstruction failed.")
+return loopEdges
+	
+# BUILD ALL CLOSED LOOPS OF WALL
+remainingEdges = []
+	
+for edge in wallBody.Edges:
+remainingEdges.append(edge)
+wallLoops = []
+	
+while len(remainingEdges) > 0:
+firstEdge = remainingEdges[0]; remainingEdges.remove(firstEdge)
+newLoop = createLoop(firstEdge, remainingEdges); wallLoops.append(newLoop)
+	
+# Find the outer loop
+outerLoop = None; innerLoop = None; tempEdge = None
+	
+for loopEdges in wallLoops:
+for edge in loopEdges:
+p1 = edge.Shape.StartPoint; p2 = edge.Shape.EndPoint
+if (abs(p1.Y) < tol and abs(p2.Y) < tol):
+outerLoop = loopEdges; tempEdge = edge
+break
+if outerLoop is not None:
+break
+	
+if outerLoop is None:
+raise Exception("Could not find fixed outer bottom edge.")
+	
+# The other loop is the pcm boundary
+for loopEdges in wallLoops:
+if loopEdges is not outerLoop:
+innerLoop = loopEdges
+break
+	
+# Create the PCM from the inner loop
+sectionPlane = Plane.PlaneXY
+result = ViewHelper.SetSketchPlane(sectionPlane)
+selection = Selection.Create(innerLoop)
+result = ProjectToSketch.Create(selection)
+	
+# Create the PCM surface
+mode = InteractionMode.Solid
+result = ViewHelper.SetViewMode(mode)
+
+# Get the PCM body (last created)
+pcmBody = GetRootPart().Bodies[-1]
+	
+# Create "wall" named section
+primarySelection = Selection.Create(wallBody); secondarySelection = Selection.Empty()
+result = NamedSelection.Create(primarySelection, secondarySelection, "wall")
+	
+# Create "pcm" named section
+primarySelection = Selection.Create(pcmBody); secondarySelection = Selection.Empty()
+result = NamedSelection.Create(primarySelection, secondarySelection, "pcm")
+	
+# Create "temp" named section, in the fixed edge
+primarySelection = Selection.Create(tempEdge); secondarySelection = Selection.Empty()
+result = NamedSelection.Create(primarySelection, secondarySelection, "temp")
+	
+# Put wall + pcm in the same component
+selection = Selection.Create(wallBody, pcmBody)
+result = ComponentHelper.MoveBodiesToComponent(selection, None)
+	
+# Share topology between bodies
+options = ShareTopologyOptions(); options.Tolerance = MM(0.001)
+result = ShareTopology.FindAndFix(options, None)

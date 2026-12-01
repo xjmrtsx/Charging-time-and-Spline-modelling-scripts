@@ -1,0 +1,57 @@
+frame=lines,
+framesep=1mm,
+baselinestretch=1.1,
+fontsize=\footnotesize,
+linenos,
+xleftmargin=2mm,
+numbersep=2mm,
+breaklines
+]{text}
+threshold = 28                 ! Temperature threshold to detect
+time_at_X = -1                 ! Default output if threshold not reached
+found = 0                      ! Flag to stop search once threshold is hit
+threshold_reached = 0          ! Output flag for threshold crossing
+min_t_at_X = -1                ! Min temperature at crossing point
+	
+*GET,nsbstep,ACTIVE,0,SET,NSET ! Get number of result sets
+*IF,nsbstep,LE,0,THEN          ! Check for empty results file
+/COM,ERROR: No result sets found in the current results file.
+*EXIT
+*ENDIF
+	
+*DO,i,1,nsbstep                ! Loop over all result sets
+SET,,,,,,,i                    ! Load result set i
+ALLSEL,ALL                     ! Reselect all entities
+ESEL,S,MAT,,2                  ! Select elements of material 2 (PCM)
+NSLE,S                         ! Select nodes attached to selected elements
+*GET,nnod,NODE,0,COUNT         ! Count selected nodes
+*IF,nnod,LE,0,THEN             ! Check for missing PCM nodes
+/COM,ERROR: No nodes found for material ID 2. Check PCM material number.
+*EXIT
+*ENDIF
+	
+min_t = 1.0E20                 ! Reset minimum temperature tracker
+*GET,node_id,NODE,0,NUM,MIN    ! Get first selected node
+	
+*DO,j,1,nnod                   ! Loop over all selected nodes
+*GET,temp_j,NODE,node_id,TEMP  ! Read nodal temperature
+*IF,temp_j,LT,min_t,THEN       ! Update minimum if lower
+min_t = temp_j
+*ENDIF
+*GET,node_id,NODE,node_id,NXTH ! Move to next selected node
+*ENDDO
+	
+*GET,time_i,ACTIVE,0,SET,TIME  ! Get time value for this set
+	
+*IF,found,EQ,0,THEN            ! Only check if not already found
+*IF,min_t,GE,threshold,THEN    ! Check if min temp crossed threshold
+time_at_X = time_i             ! Record crossing time
+min_t_at_X = min_t             ! Record temperature at crossing
+found = 1                      ! Mark threshold as found
+threshold_reached = 1          ! Set output flag
+*EXIT                          ! Stop loop, crossing found
+*ENDIF
+*ENDIF
+*ENDDO
+	
+ALLSEL,ALL                     ! Reselect all entities
