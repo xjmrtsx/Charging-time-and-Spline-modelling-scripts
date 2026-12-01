@@ -1,12 +1,3 @@
-frame=lines,
-	framesep=1mm,
-	baselinestretch=1.1,
-	fontsize=\footnotesize,
-	linenos,
-	xleftmargin=2mm,
-	numbersep=2mm,
-	breaklines
-	]{text}
 # Start from a clear geometry
 ClearAll()
 	
